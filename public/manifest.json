@@ -1,0 +1,16 @@
+{
+  "name": "Ether Forecast",
+  "short_name": "Ether",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0a0515",
+  "theme_color": "#ffc8e0",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

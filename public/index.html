@@ -8,6 +8,13 @@
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=Cinzel:wght@400;600&family=Nunito:wght@300;400;600&display=swap" rel="stylesheet" />
     <link rel="stylesheet" href="/styles.css" />
+    <!-- PWA -->
+    <link rel="manifest" href="/manifest.json" />
+    <meta name="theme-color" content="#ffc8e0" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <link rel="apple-touch-icon" href="/icon.svg" />
+    <link rel="icon" type="image/svg+xml" href="/icon.svg" />
   </head>
   <body>
     <main class="page">
@@ -21,6 +28,7 @@
       <!-- Tab Navigation -->
       <nav class="tabs" aria-label="Sections">
         <button class="tab active" data-tab="daily">Daily</button>
+        <button class="tab" data-tab="tarot">Tarot</button>
         <button class="tab" data-tab="natal">Natal</button>
         <button class="tab" data-tab="annual-forecast">Annual</button>
         <button class="tab" data-tab="vedic">Vedic</button>
@@ -38,16 +46,26 @@
 
       <!-- ═══ DAILY DASHBOARD ═══ -->
       <section class="tab-pane active" data-pane="daily">
+        <div id="solar-alert" class="solar-alert" style="display:none">
+          <span id="solar-alert-icon" class="solar-alert-icon"></span>
+          <div class="solar-alert-text">
+            <strong id="solar-alert-title"></strong>
+            <p id="solar-alert-message"></p>
+          </div>
+          <button id="solar-alert-dismiss" class="solar-alert-dismiss" aria-label="Dismiss">&times;</button>
+        </div>
         <div class="daily-hero">
           <p id="daily-date" class="daily-date">Loading...</p>
-          <h1 id="daily-headline">Reading the sky...</h1>
+          <h1 id="daily-headline" class="loading-shimmer">Reading the sky...</h1>
           <div class="moon-badge">
+            <span id="moon-phase-icon" class="moon-phase-icon"></span>
             <span id="hero-moon-phase" class="moon-phase-text"></span>
             <span class="moon-sep">&middot;</span>
             <span>Moon in <strong id="hero-moon-sign"></strong></span>
             <span class="moon-sep">&middot;</span>
             <span id="moon-countdown" class="moon-countdown"></span>
           </div>
+          <div id="hero-retrogrades" class="hero-retrogrades"></div>
         </div>
 
         <!-- Numerology -->
@@ -98,10 +116,26 @@
             <div class="atmo-data-side">
               <p class="label">Space Weather</p>
               <div class="atmo-rows">
-                <div class="atmo-row"><span class="metric-label">Kp index</span><strong id="kp-index">--</strong><span id="kp-tone" class="atmo-tone"></span></div>
-                <div class="atmo-row"><span class="metric-label">Solar wind</span><strong id="solar-wind">--</strong><span class="atmo-unit">km/s</span></div>
-                <div class="atmo-row"><span class="metric-label">X-ray</span><strong id="xray-class">--</strong><span id="xray-tone" class="atmo-tone"></span></div>
-                <div class="atmo-row"><span class="metric-label">Proton density</span><strong id="proton-density">--</strong><span class="atmo-unit">p/cm&sup3;</span></div>
+                <div class="atmo-row">
+                  <span class="metric-label">Kp index <button class="info-btn" data-info="kp">?</button></span>
+                  <strong id="kp-index">--</strong><span id="kp-tone" class="atmo-tone"></span>
+                  <div class="info-tooltip" id="info-kp">Measures geomagnetic disturbance on a 0–9 scale. 0–3 is quiet, 4 is unsettled, 5+ means a geomagnetic storm. Higher Kp can cause headaches, sleep disruption, anxiety, and emotional intensity — especially in sensitive people. Correlates with aurora visibility.</div>
+                </div>
+                <div class="atmo-row">
+                  <span class="metric-label">Solar wind <button class="info-btn" data-info="wind">?</button></span>
+                  <strong id="solar-wind">--</strong><span class="atmo-unit">km/s</span>
+                  <div class="info-tooltip" id="info-wind">Charged particles streaming from the sun. Normal is 300–400 km/s. Above 500 km/s is fast — even without high Kp, fast solar wind can affect your nervous system, causing brain fog, fatigue, or feeling "wired but tired."</div>
+                </div>
+                <div class="atmo-row">
+                  <span class="metric-label">X-ray flux <button class="info-btn" data-info="xray">?</button></span>
+                  <strong id="xray-class">--</strong><span id="xray-tone" class="atmo-tone"></span>
+                  <div class="info-tooltip" id="info-xray">Solar flare classification. A and B are background. C is minor. M is moderate — can affect radio and cause CMEs. X is major — can trigger geomagnetic storms 1–3 days later. Pre-flare sensitivity (fatigue, unease) is reported before impacts arrive.</div>
+                </div>
+                <div class="atmo-row">
+                  <span class="metric-label">Proton density <button class="info-btn" data-info="proton">?</button></span>
+                  <strong id="proton-density">--</strong><span class="atmo-unit">p/cm&sup3;</span>
+                  <div class="info-tooltip" id="info-proton">Number of protons per cubic centimeter in the solar wind. Normal is 3–10. Spikes above 20 often signal a CME impact arriving, which can amplify geomagnetic effects. Think of it as the "density" of the solar weather hitting Earth's magnetosphere.</div>
+                </div>
               </div>
             </div>
             <div class="atmo-body-side">
@@ -116,14 +150,39 @@
         <div class="panel" style="margin-top:1.2rem">
           <div class="panel-head">
             <p class="label">Schumann Resonance</p>
-            <p class="small">Live from Tomsk, Russia · 7.83 Hz fundamental</p>
+            <p class="small">Live from Etna Observatory, Italy · 7.83 Hz fundamental</p>
           </div>
           <div class="schumann-wrap">
-            <img id="schumann-img" src="https://sosrff.tsu.ru/new/shm.jpg" alt="Live Schumann Resonance Spectrogram" class="schumann-spectrogram" loading="lazy" />
+            <img id="schumann-img" src="https://www.etna-ero.it/live_etna/last-coil_1h.jpg" alt="Live Schumann Resonance Spectrogram (1h)" class="schumann-spectrogram" loading="lazy" />
           </div>
           <div class="schumann-footer">
             <span class="small">Bright bands = resonance spikes · White = high amplitude</span>
             <a href="https://www.heartmath.org/gci/gcms/live-data/" target="_blank" rel="noopener" class="schumann-link">HeartMath Live Data</a>
+          </div>
+        </div>
+      </section>
+
+      <!-- ═══ TAROT ═══ -->
+      <section class="tab-pane" data-pane="tarot">
+        <div id="tarot-needs-profile" class="needs-profile" style="display:none">
+          <p>Set up your birth data in Settings to receive a personalized reading.</p>
+        </div>
+        <div id="tarot-content" style="display:none">
+          <div class="tarot-header">
+            <h2 class="tarot-title">Draw Your Cards</h2>
+            <div class="tarot-spread-selector">
+              <button class="spread-btn active" data-spread="single">Single Card</button>
+              <button class="spread-btn" data-spread="three">Three Card</button>
+              <button class="spread-btn" data-spread="five">Five Card</button>
+            </div>
+          </div>
+          <div class="tarot-stage">
+            <button id="tarot-draw-btn" class="tarot-draw-btn">Draw Cards</button>
+            <div id="tarot-cards" class="tarot-cards"></div>
+          </div>
+          <div id="tarot-reading-area" class="tarot-reading-area" style="display:none">
+            <button id="tarot-read-btn" class="tarot-draw-btn">Get AI Reading</button>
+            <div id="tarot-reading-text" class="tarot-reading-text"></div>
           </div>
         </div>
       </section>
@@ -419,7 +478,8 @@
             <p class="label">Birth Data</p>
             <p class="small">Used for all chart calculations</p>
           </div>
-          <form id="profile-form" class="settings-form">
+          <div id="profile-switcher" style="display:none; margin-bottom: 1rem;"></div>
+          <form id="profile-form" class="settings-form" data-editing-id="">
             <div class="form-row">
               <label for="profile-name">Name</label>
               <input type="text" id="profile-name" placeholder="Your name (optional)" />

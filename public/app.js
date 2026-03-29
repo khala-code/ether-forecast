@@ -1,13 +1,142 @@
 const $ = (id) => document.getElementById(id);
 
-/* ── Profile Management ─────────────────────── */
-const PROFILE_KEY = "cosmic-weather-profile";
+/* ── Multi-Profile Management ─────────────────── */
+const PROFILE_KEY = "cosmic-weather-profile";          // active profile (legacy compat)
+const PROFILES_KEY = "cosmic-weather-profiles";        // all saved profiles [{id, ...profile}]
+const ACTIVE_ID_KEY = "cosmic-weather-active-profile"; // active profile id
 const READINGS_KEY = "cosmic-weather-readings";
 
-function getProfile() { try { return JSON.parse(localStorage.getItem(PROFILE_KEY)); } catch { return null; } }
-function saveProfile(p) { localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); }
+function generateId() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+function getAllProfiles() { try { return JSON.parse(localStorage.getItem(PROFILES_KEY)) || []; } catch { return []; } }
+function saveAllProfiles(list) { localStorage.setItem(PROFILES_KEY, JSON.stringify(list)); }
+function getActiveId() { return localStorage.getItem(ACTIVE_ID_KEY); }
+function setActiveId(id) { localStorage.setItem(ACTIVE_ID_KEY, id); }
+
+function getProfile() {
+  const all = getAllProfiles();
+  const activeId = getActiveId();
+  if (activeId && all.length) {
+    const found = all.find(p => p.id === activeId);
+    if (found) return found;
+  }
+  // Legacy fallback: migrate single profile if exists
+  try {
+    const legacy = JSON.parse(localStorage.getItem(PROFILE_KEY));
+    if (legacy && legacy.birthDate) {
+      if (!legacy.id) { legacy.id = generateId(); }
+      const existing = getAllProfiles();
+      if (!existing.find(p => p.id === legacy.id)) {
+        existing.push(legacy);
+        saveAllProfiles(existing);
+      }
+      setActiveId(legacy.id);
+      return legacy;
+    }
+  } catch {}
+  return all.length ? all[0] : null;
+}
+
+function saveProfile(p) {
+  if (!p.id) p.id = generateId();
+  const all = getAllProfiles();
+  const idx = all.findIndex(x => x.id === p.id);
+  if (idx >= 0) { all[idx] = p; } else { all.push(p); }
+  saveAllProfiles(all);
+  setActiveId(p.id);
+  localStorage.setItem(PROFILE_KEY, JSON.stringify(p)); // legacy compat
+  renderProfileSwitcher();
+}
+
+function deleteProfile(id) {
+  let all = getAllProfiles();
+  all = all.filter(p => p.id !== id);
+  saveAllProfiles(all);
+  // Clear readings for this profile
+  localStorage.removeItem("cosmic-weather-readings-" + id);
+  // If deleting active, switch to first remaining
+  if (getActiveId() === id) {
+    if (all.length) {
+      setActiveId(all[0].id);
+      localStorage.setItem(PROFILE_KEY, JSON.stringify(all[0]));
+    } else {
+      localStorage.removeItem(ACTIVE_ID_KEY);
+      localStorage.removeItem(PROFILE_KEY);
+    }
+  }
+  renderProfileSwitcher();
+}
+
+function switchToProfile(id) {
+  const all = getAllProfiles();
+  const p = all.find(x => x.id === id);
+  if (!p) return;
+  setActiveId(id);
+  localStorage.setItem(PROFILE_KEY, JSON.stringify(p));
+  clearAllReadings();
+  populateFormFromProfile();
+  renderProfileDisplay();
+  renderProfileSwitcher();
+  updateHeaderProfile();
+  load();
+}
+
 function clearAllProfile() { localStorage.removeItem(PROFILE_KEY); localStorage.removeItem(READINGS_KEY); }
 function hasProfile() { const p = getProfile(); return p && p.birthDate; }
+
+function renderProfileSwitcher() {
+  const container = $("profile-switcher");
+  if (!container) return;
+  const all = getAllProfiles();
+  const activeId = getActiveId();
+  if (all.length <= 0) { container.style.display = "none"; return; }
+  container.style.display = "block";
+  let html = '<div class="profile-chips">';
+  for (const p of all) {
+    const active = p.id === activeId;
+    const label = p.name || p.birthDate || "Unknown";
+    html += `<button class="profile-chip${active ? " active" : ""}" data-profile-id="${p.id}">
+      <span class="profile-chip-name">${label}</span>
+      ${!active ? `<span class="profile-chip-delete" data-delete-id="${p.id}" title="Remove">&times;</span>` : ""}
+    </button>`;
+  }
+  html += `<button class="profile-chip profile-chip-add" id="add-new-profile-btn">+ New</button>`;
+  html += '</div>';
+  container.innerHTML = html;
+
+  // Bind click handlers
+  container.querySelectorAll("[data-profile-id]").forEach(btn => {
+    btn.addEventListener("click", (e) => {
+      if (e.target.classList.contains("profile-chip-delete")) return;
+      switchToProfile(btn.dataset.profileId);
+    });
+  });
+  container.querySelectorAll("[data-delete-id]").forEach(btn => {
+    btn.addEventListener("click", (e) => {
+      e.stopPropagation();
+      if (confirm(`Remove profile "${all.find(p => p.id === btn.dataset.deleteId)?.name || "this profile"}"?`)) {
+        deleteProfile(btn.dataset.deleteId);
+        renderProfileDisplay();
+        updateHeaderProfile();
+        load();
+      }
+    });
+  });
+  $("add-new-profile-btn")?.addEventListener("click", () => {
+    // Clear form for new entry
+    $("profile-form").reset();
+    $("profile-lat").value = "";
+    $("profile-lng").value = "";
+    $("geocode-result").textContent = "";
+    // Remove active id so save creates new
+    $("profile-form").dataset.editingId = "";
+    const status = $("profile-status");
+    status.style.display = "block";
+    status.className = "profile-status";
+    status.textContent = "Fill in the new profile and click Save.";
+    status.style.color = "#a8e8c8";
+  });
+}
 
 function profileQueryString() {
   const p = getProfile();
@@ -139,6 +268,15 @@ function getCollectiveMeaning(body, sign) {
 function renderDaily(data) {
   $("daily-date").textContent = data.date;
   $("daily-headline").textContent = data.headline;
+  $("daily-headline").classList.remove("loading-shimmer");
+
+  const moonEmojis = {
+    "New Moon": "\u{1F311}", "Waxing Crescent": "\u{1F312}",
+    "First Quarter": "\u{1F313}", "Waxing Gibbous": "\u{1F314}",
+    "Full Moon": "\u{1F315}", "Waning Gibbous": "\u{1F316}",
+    "Last Quarter": "\u{1F317}", "Waning Crescent": "\u{1F318}",
+  };
+  $("moon-phase-icon").textContent = moonEmojis[data.moonPhase] || "\u{1F319}";
   $("hero-moon-phase").textContent = data.moonPhase;
   $("hero-moon-sign").textContent = data.moonSign;
 
@@ -162,6 +300,18 @@ function renderDaily(data) {
       $("moon-countdown").innerHTML = `<strong>${next.days}</strong> days to ${next.label}${badge}`;
     } else {
       $("moon-countdown").innerHTML = `<strong>${next.days}</strong> days to ${next.label}`;
+    }
+  }
+
+  // Hero retrogrades — prominent display
+  const heroRetro = $("hero-retrogrades");
+  if (heroRetro) {
+    if (data.retrogrades && data.retrogrades.length > 0) {
+      heroRetro.innerHTML = data.retrogrades.map(r =>
+        `<span class="hero-retro-chip"><span class="hero-retro-rx">Rx</span> <strong>${r.body}</strong> in ${r.sign}</span>`
+      ).join("");
+    } else {
+      heroRetro.innerHTML = `<span class="hero-retro-clear">No retrogrades</span>`;
     }
   }
 
@@ -1423,18 +1573,145 @@ function renderWeather(data) {
   $("proton-density").textContent = data.protonDensity.toFixed(1);
 
   if (data.bodySummary) {
-    $("atmo-summary").textContent = data.bodySummary;
+    $("atmo-summary").innerHTML = data.bodySummary
+      .split("\n\n")
+      .map(p => `<p>${p}</p>`)
+      .join("");
   }
 
   // Refresh Schumann spectrogram (cache-bust)
   const img = $("schumann-img");
-  if (img) img.src = "https://sosrff.tsu.ru/new/shm.jpg?t=" + Date.now();
+  if (img) img.src = "https://www.etna-ero.it/live_etna/last-coil_1h.jpg?t=" + Date.now();
+
+  // Solar alert banner
+  const alertEl = $("solar-alert");
+  if (data.alert && alertEl) {
+    alertEl.className = "solar-alert solar-alert-" + data.alert.level;
+    alertEl.style.display = "flex";
+    $("solar-alert-icon").textContent = data.alert.icon;
+    $("solar-alert-title").textContent = data.alert.title;
+    $("solar-alert-message").textContent = data.alert.message;
+    $("solar-alert-dismiss").onclick = () => { alertEl.style.display = "none"; };
+  } else if (alertEl) {
+    alertEl.style.display = "none";
+  }
 }
+
+/* ── Tarot ────────────────────────────────────── */
+let tarotSpread = "three";
+let tarotCards = null;
+
+document.querySelectorAll(".spread-btn").forEach(btn => {
+  btn.addEventListener("click", () => {
+    document.querySelectorAll(".spread-btn").forEach(b => b.classList.remove("active"));
+    btn.classList.add("active");
+    tarotSpread = btn.dataset.spread;
+  });
+});
+
+$("tarot-draw-btn").addEventListener("click", async () => {
+  if (!hasProfile()) return;
+  const btn = $("tarot-draw-btn");
+  btn.disabled = true;
+  btn.textContent = "Shuffling...";
+  $("tarot-reading-area").style.display = "none";
+  $("tarot-reading-text").textContent = "";
+
+  try {
+    const qs = profileQueryString();
+    const res = await fetch(`/api/tarot-pull${qs}&spread=${tarotSpread}`, { cache: "no-store" });
+    const data = await res.json();
+    tarotCards = data.cards;
+    renderTarotCards(data);
+    btn.textContent = "Draw Again";
+  } catch (e) {
+    console.warn("Tarot pull failed:", e);
+    btn.textContent = "Draw Cards";
+  }
+  btn.disabled = false;
+});
+
+function renderTarotCards(data) {
+  const container = $("tarot-cards");
+  container.innerHTML = "";
+  let flippedCount = 0;
+  const total = data.cards.length;
+
+  data.cards.forEach((card, idx) => {
+    const el = document.createElement("div");
+    el.className = "tarot-card" + (card.isReversed ? " reversed" : "");
+    el.innerHTML = `
+      <div class="tarot-card-inner">
+        <div class="tarot-card-back">
+          <img src="/tarot/back.jpg" alt="Card back" />
+        </div>
+        <div class="tarot-card-front">
+          <div class="tarot-card-img-wrap">
+            <img src="/tarot/${encodeURIComponent(card.image)}" alt="${card.name}" />
+            ${card.overlay ? `<div class="tarot-card-overlay">${card.overlay}</div>` : ''}
+          </div>
+          <div class="tarot-card-label">
+            <div class="tarot-card-name">${card.name}${card.isReversed ? ' <span class="tarot-card-reversed-badge">reversed</span>' : ''}</div>
+            <div class="tarot-card-position">${card.position}</div>
+          </div>
+        </div>
+      </div>
+    `;
+    // Stagger the appearance
+    el.style.opacity = "0";
+    el.style.transform = "translateY(20px)";
+    el.style.transition = "opacity 0.4s, transform 0.4s";
+    setTimeout(() => {
+      el.style.opacity = "1";
+      el.style.transform = "translateY(0)";
+    }, idx * 150);
+
+    el.addEventListener("click", () => {
+      if (el.classList.contains("flipped")) return;
+      el.classList.add("flipped");
+      flippedCount++;
+      if (flippedCount === total) {
+        $("tarot-reading-area").style.display = "block";
+      }
+    });
+    container.appendChild(el);
+  });
+}
+
+$("tarot-read-btn").addEventListener("click", async () => {
+  if (!tarotCards) return;
+  const btn = $("tarot-read-btn");
+  btn.disabled = true;
+  btn.textContent = "Reading the cards...";
+  $("tarot-reading-text").textContent = "Consulting the cosmos...";
+
+  try {
+    const res = await fetch("/api/tarot-reading", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        profile: getProfile(),
+        spread: tarotSpread,
+        cards: tarotCards
+      })
+    });
+    const data = await res.json();
+    if (data.error) {
+      $("tarot-reading-text").textContent = data.error;
+    } else {
+      $("tarot-reading-text").textContent = data.reading;
+    }
+  } catch (e) {
+    $("tarot-reading-text").textContent = "Could not reach the cards right now.";
+  }
+  btn.disabled = false;
+  btn.textContent = "Get AI Reading";
+});
 
 /* ── Profile Gating ──────────────────────────── */
 function updateProfileGating() {
   const has = hasProfile();
-  const sections = ["natal", "vedic", "hd", "galactic", "forecast", "matrix", "personality"];
+  const sections = ["natal", "vedic", "hd", "galactic", "forecast", "matrix", "personality", "tarot"];
   sections.forEach(s => {
     const needsProfile = $(`${s}-needs-profile`);
     const content = $(`${s}-content`);
@@ -1475,6 +1752,7 @@ function renderProfileDisplay() {
 function populateFormFromProfile() {
   const p = getProfile();
   if (!p) return;
+  $("profile-form").dataset.editingId = p.id || "";
   if (p.name) $("profile-name").value = p.name;
   if (p.birthDate) $("profile-date").value = p.birthDate;
   if (p.birthTime) $("profile-time").value = p.birthTime;
@@ -1497,6 +1775,7 @@ async function load() {
 
   if (!hasProfile()) {
     $("daily-headline").textContent = "Set up your birth data to begin.";
+    $("daily-headline").classList.remove("loading-shimmer");
     return;
   }
 
@@ -1533,7 +1812,11 @@ async function load() {
 // Init
 renderProfileDisplay();
 populateFormFromProfile();
+renderProfileSwitcher();
 updateHeaderProfile();
+// Set editing id so form edits active profile by default
+const _initProfile = getProfile();
+if (_initProfile && _initProfile.id) $("profile-form").dataset.editingId = _initProfile.id;
 load();
 
 function updateHeaderProfile() {
@@ -1654,7 +1937,11 @@ $("profile-form").addEventListener("submit", (e) => {
     $("geocode-result").style.color = "#ffb0b0";
     return;
   }
+  // If editing existing profile, keep its id; otherwise create new
+  const editingId = $("profile-form").dataset.editingId;
+  const oldProfile = getProfile();
   const profile = {
+    id: editingId || (oldProfile ? oldProfile.id : generateId()),
     name: $("profile-name").value.trim(),
     birthDate: $("profile-date").value,
     birthTime: $("profile-time").value,
@@ -1663,8 +1950,16 @@ $("profile-form").addEventListener("submit", (e) => {
     mbti: $("profile-mbti").value || null,
     enneagram: $("profile-enneagram").value || null
   };
-  // Only clear readings if birth data actually changed
-  const oldProfile = getProfile();
+  // If form was cleared for "new profile", always generate a new id
+  if (!editingId && (!oldProfile || oldProfile.birthDate !== profile.birthDate || oldProfile.name !== profile.name)) {
+    // Check if this is genuinely new or an edit
+    const all = getAllProfiles();
+    const matchesActive = oldProfile && oldProfile.id && all.find(p => p.id === oldProfile.id);
+    if (!matchesActive || (oldProfile.birthDate !== profile.birthDate)) {
+      profile.id = generateId();
+    }
+  }
+
   const birthChanged = !oldProfile ||
     oldProfile.birthDate !== profile.birthDate ||
     oldProfile.birthTime !== profile.birthTime ||
@@ -1672,10 +1967,12 @@ $("profile-form").addEventListener("submit", (e) => {
     oldProfile.lng !== profile.lng;
 
   saveProfile(profile);
+  $("profile-form").dataset.editingId = profile.id;
   if (birthChanged) {
     clearAllReadings();
   }
   renderProfileDisplay();
+  renderProfileSwitcher();
   updateHeaderProfile();
 
   const status = $("profile-status");
@@ -1830,4 +2127,22 @@ $("clear-profile-btn").addEventListener("click", () => {
   $("geocode-result").textContent = "";
   renderProfileDisplay();
   load();
+});
+
+/* ── Info Tooltips ───────────────────────────── */
+document.querySelectorAll(".info-btn").forEach(btn => {
+  btn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    const id = "info-" + btn.dataset.info;
+    const tip = $(id);
+    if (!tip) return;
+    const wasVisible = tip.classList.contains("visible");
+    // Close all tooltips first
+    document.querySelectorAll(".info-tooltip").forEach(t => t.classList.remove("visible"));
+    if (!wasVisible) tip.classList.add("visible");
+  });
+});
+// Close tooltips when clicking elsewhere
+document.addEventListener("click", () => {
+  document.querySelectorAll(".info-tooltip").forEach(t => t.classList.remove("visible"));
 });

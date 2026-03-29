@@ -153,6 +153,20 @@ body {
   color: var(--muted);
 }
 
+/* ── Loading shimmer ──────────────────────────── */
+.loading-shimmer {
+  animation: shimmer-pulse 2s ease-in-out infinite;
+}
+@keyframes shimmer-pulse {
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 1; }
+}
+/* ── Moon phase icon ─────────────────────────── */
+.moon-phase-icon {
+  font-size: 1.2em;
+  line-height: 1;
+}
+
 .moon-badge strong { color: var(--text); }
 .moon-sep { opacity: 0.4; }
 .moon-countdown { font-size: 0.82rem; }
@@ -166,6 +180,38 @@ body {
   font-size: 0.7rem;
   margin-left: 0.3rem;
   vertical-align: middle;
+}
+
+/* ── Hero Retrogrades ─────────────────────────── */
+.hero-retrogrades {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: center;
+  margin-top: 0.8rem;
+}
+.hero-retro-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  padding: 0.35rem 0.9rem;
+  border-radius: 999px;
+  background: rgba(255, 120, 100, 0.12);
+  border: 1px solid rgba(255, 120, 100, 0.25);
+  font-size: 0.8rem;
+  color: var(--muted);
+}
+.hero-retro-chip strong { color: #ffb0a0; }
+.hero-retro-rx {
+  font-weight: 700;
+  font-size: 0.7rem;
+  color: #ff9080;
+  letter-spacing: 0.04em;
+}
+.hero-retro-clear {
+  font-size: 0.78rem;
+  color: #a8e8c8;
+  opacity: 0.7;
 }
 
 /* ── Sky Events ──────────────────────────────── */
@@ -436,11 +482,14 @@ body {
 /* ── Tabs ─────────────────────────────────────── */
 .tabs {
   display: flex;
-  flex-wrap: wrap;
   gap: 0.5rem;
   justify-content: center;
   margin-bottom: 1.5rem;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
 }
+.tabs::-webkit-scrollbar { display: none; }
 
 .tab {
   appearance: none;
@@ -453,6 +502,8 @@ body {
   font-size: 0.82rem;
   cursor: pointer;
   transition: all 0.2s;
+  flex-shrink: 0;
+  white-space: nowrap;
 }
 
 .tab:hover { border-color: var(--border-light); color: var(--text); }
@@ -1201,6 +1252,12 @@ body {
   line-height: 1.65;
   color: var(--muted);
 }
+.atmo-summary-text p {
+  margin: 0 0 0.5rem 0;
+}
+.atmo-summary-text p:last-child {
+  margin-bottom: 0;
+}
 
 .atmo-rows {
   display: grid;
@@ -1215,6 +1272,8 @@ body {
   padding: 0.4rem 0.6rem;
   border-radius: 0.5rem;
   transition: background 0.15s;
+  position: relative;
+  flex-wrap: wrap;
 }
 
 .atmo-row:hover {
@@ -1245,6 +1304,300 @@ body {
   opacity: 0.6;
 }
 
+/* ── Info Tooltips ────────────────────────────── */
+.info-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1rem;
+  height: 1rem;
+  font-size: 0.6rem;
+  font-weight: 700;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 170, 200, 0.25);
+  background: rgba(255, 170, 200, 0.08);
+  color: var(--accent);
+  cursor: pointer;
+  vertical-align: middle;
+  margin-left: 0.25rem;
+  padding: 0;
+  line-height: 1;
+  transition: all 0.15s;
+}
+.info-btn:hover {
+  background: rgba(255, 170, 200, 0.18);
+  border-color: rgba(255, 170, 200, 0.4);
+}
+.info-tooltip {
+  display: none;
+  width: 100%;
+  font-size: 0.72rem;
+  line-height: 1.5;
+  color: var(--text);
+  opacity: 0.8;
+  padding: 0.5rem 0.6rem;
+  margin-top: 0.2rem;
+  background: rgba(255, 170, 200, 0.06);
+  border-radius: 0.4rem;
+  border-left: 2px solid rgba(255, 170, 200, 0.2);
+}
+.info-tooltip.visible {
+  display: block;
+}
+
+/* ── Solar Alert Banner ──────────────────────── */
+.solar-alert {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  padding: 0.8rem 1rem;
+  border-radius: 0.8rem;
+  margin-bottom: 1rem;
+  animation: alertPulse 3s ease-in-out infinite;
+}
+.solar-alert-advisory {
+  background: rgba(255, 200, 100, 0.12);
+  border: 1px solid rgba(255, 200, 100, 0.3);
+  color: #ffd080;
+}
+.solar-alert-warning {
+  background: rgba(255, 160, 60, 0.14);
+  border: 1px solid rgba(255, 160, 60, 0.35);
+  color: #ffb060;
+}
+.solar-alert-severe {
+  background: rgba(255, 80, 80, 0.14);
+  border: 1px solid rgba(255, 80, 80, 0.35);
+  color: #ff8080;
+}
+.solar-alert-icon {
+  font-size: 1.5rem;
+  flex-shrink: 0;
+}
+.solar-alert-text {
+  flex: 1;
+  min-width: 0;
+}
+.solar-alert-text strong {
+  display: block;
+  font-size: 0.85rem;
+  letter-spacing: 0.03em;
+  margin-bottom: 0.15rem;
+}
+.solar-alert-text p {
+  font-size: 0.78rem;
+  opacity: 0.85;
+  margin: 0;
+  line-height: 1.4;
+}
+.solar-alert-dismiss {
+  background: none;
+  border: none;
+  color: inherit;
+  font-size: 1.2rem;
+  cursor: pointer;
+  opacity: 0.5;
+  padding: 0.2rem;
+  flex-shrink: 0;
+}
+.solar-alert-dismiss:hover { opacity: 1; }
+@keyframes alertPulse {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.85; }
+}
+
+/* ── Tarot ────────────────────────────────────── */
+.tarot-header {
+  text-align: center;
+  margin-bottom: 1.5rem;
+}
+.tarot-title {
+  font-family: 'Cinzel', serif;
+  font-size: 1.4rem;
+  color: var(--text);
+  margin-bottom: 1rem;
+}
+.tarot-spread-selector {
+  display: flex;
+  gap: 0.5rem;
+  justify-content: center;
+}
+.spread-btn {
+  appearance: none;
+  border: 1px solid var(--border);
+  background: rgba(255, 170, 200, 0.06);
+  color: var(--muted);
+  padding: 0.5rem 1rem;
+  border-radius: 999px;
+  font-family: 'Nunito', sans-serif;
+  font-size: 0.8rem;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.spread-btn.active {
+  background: rgba(255, 170, 200, 0.15);
+  border-color: var(--accent);
+  color: var(--text);
+}
+.tarot-stage {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 1.5rem;
+  min-height: 300px;
+}
+.tarot-draw-btn {
+  appearance: none;
+  background: linear-gradient(135deg, rgba(160, 100, 240, 0.25), rgba(255, 170, 200, 0.2));
+  border: 1px solid rgba(255, 170, 200, 0.3);
+  color: var(--text);
+  padding: 0.8rem 2rem;
+  border-radius: 999px;
+  font-family: 'Cinzel', serif;
+  font-size: 0.95rem;
+  cursor: pointer;
+  transition: all 0.3s;
+  letter-spacing: 0.05em;
+}
+.tarot-draw-btn:hover {
+  background: linear-gradient(135deg, rgba(160, 100, 240, 0.35), rgba(255, 170, 200, 0.3));
+  border-color: rgba(255, 170, 200, 0.5);
+  transform: translateY(-1px);
+}
+.tarot-draw-btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+  transform: none;
+}
+.tarot-cards {
+  display: flex;
+  gap: 1rem;
+  justify-content: center;
+  flex-wrap: wrap;
+  perspective: 1200px;
+}
+.tarot-card {
+  width: 160px;
+  height: 280px;
+  cursor: pointer;
+  perspective: 800px;
+}
+.tarot-card-inner {
+  width: 100%;
+  height: 100%;
+  position: relative;
+  transform-style: preserve-3d;
+  transition: transform 0.7s cubic-bezier(0.4, 0, 0.2, 1);
+  border-radius: 0.8rem;
+}
+.tarot-card.flipped .tarot-card-inner {
+  transform: rotateY(180deg);
+}
+.tarot-card.reversed.flipped .tarot-card-inner {
+  transform: rotateY(180deg) rotate(180deg);
+}
+.tarot-card-front, .tarot-card-back {
+  position: absolute;
+  inset: 0;
+  backface-visibility: hidden;
+  border-radius: 0.8rem;
+  overflow: hidden;
+  border: 1px solid rgba(255, 170, 200, 0.2);
+}
+.tarot-card-back {
+  background: #0a0515;
+}
+.tarot-card-back img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  border-radius: 0.8rem;
+}
+.tarot-card-front {
+  transform: rotateY(180deg);
+  background: rgba(10, 5, 21, 0.9);
+  display: flex;
+  flex-direction: column;
+}
+.tarot-card-img-wrap {
+  position: relative;
+  flex: 1;
+  overflow: hidden;
+  border-radius: 0.8rem 0.8rem 0 0;
+}
+.tarot-card-front img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.tarot-card-overlay {
+  position: absolute;
+  bottom: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  font-family: 'Cinzel', serif;
+  font-size: 1.6rem;
+  font-weight: 700;
+  color: #ffd6aa;
+  text-shadow:
+    0 0 12px rgba(255, 180, 100, 0.8),
+    0 0 24px rgba(255, 140, 60, 0.5),
+    0 2px 4px rgba(0, 0, 0, 0.9);
+  letter-spacing: 0.15em;
+  pointer-events: none;
+  z-index: 2;
+}
+.tarot-card-label {
+  padding: 0.4rem 0.5rem;
+  text-align: center;
+  background: rgba(10, 5, 21, 0.95);
+  border-top: 1px solid rgba(255, 170, 200, 0.1);
+}
+.tarot-card-name {
+  font-family: 'Cinzel', serif;
+  font-size: 0.65rem;
+  color: var(--text);
+  letter-spacing: 0.05em;
+}
+.tarot-card-position {
+  font-size: 0.6rem;
+  color: var(--accent);
+  margin-top: 0.15rem;
+}
+.tarot-card-reversed-badge {
+  font-size: 0.55rem;
+  color: #ff9080;
+  font-style: italic;
+}
+.tarot-card:not(.flipped) {
+  animation: cardGlow 2s ease-in-out infinite;
+}
+@keyframes cardGlow {
+  0%, 100% { filter: brightness(1); }
+  50% { filter: brightness(1.1); }
+}
+.tarot-reading-area {
+  margin-top: 1.5rem;
+  text-align: center;
+}
+.tarot-reading-text {
+  margin-top: 1rem;
+  padding: 1.2rem;
+  background: rgba(255, 170, 200, 0.04);
+  border: 1px solid rgba(255, 170, 200, 0.1);
+  border-radius: 0.8rem;
+  font-size: 0.85rem;
+  line-height: 1.7;
+  color: var(--muted);
+  text-align: left;
+  white-space: pre-wrap;
+}
+@media (max-width: 600px) {
+  .tarot-card { width: 120px; height: 210px; }
+  .tarot-cards { gap: 0.6rem; }
+  .tarot-card-name { font-size: 0.55rem; }
+}
+
 /* ── Schumann Resonance ──────────────────────── */
 .schumann-wrap {
   margin-top: 0.6rem;
@@ -1259,23 +1612,11 @@ body {
   width: 100%;
   height: auto;
   display: block;
-  filter: saturate(0.6) brightness(0.8) contrast(1.2) hue-rotate(260deg);
-  mix-blend-mode: screen;
+  border-radius: 0.4rem;
 }
 
 .schumann-wrap::after {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: linear-gradient(
-    135deg,
-    rgba(160, 100, 240, 0.15) 0%,
-    rgba(255, 140, 200, 0.1) 40%,
-    rgba(100, 160, 255, 0.08) 70%,
-    rgba(140, 220, 200, 0.1) 100%
-  );
-  pointer-events: none;
-  mix-blend-mode: color;
+  display: none;
 }
 
 .schumann-footer {
@@ -1829,6 +2170,58 @@ body {
   background: rgba(140, 220, 180, 0.1);
   border: 1px solid rgba(140, 220, 180, 0.2);
   color: #a8e8c8;
+}
+
+/* ── Profile Switcher ────────────────────────── */
+.profile-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+.profile-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.45rem 1rem;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 200, 220, 0.15);
+  background: rgba(255, 180, 200, 0.08);
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.2s;
+}
+.profile-chip:hover {
+  background: rgba(255, 180, 200, 0.15);
+  border-color: rgba(255, 200, 220, 0.3);
+}
+.profile-chip.active {
+  background: rgba(160, 130, 220, 0.25);
+  border-color: rgba(160, 130, 220, 0.4);
+  color: var(--text);
+  box-shadow: 0 0 12px rgba(160, 130, 220, 0.15);
+}
+.profile-chip-delete {
+  font-size: 1rem;
+  line-height: 1;
+  opacity: 0.4;
+  cursor: pointer;
+  padding: 0 0.15rem;
+}
+.profile-chip-delete:hover {
+  opacity: 1;
+  color: #ffb0b0;
+}
+.profile-chip-add {
+  border-style: dashed;
+  color: rgba(255, 200, 220, 0.4);
+  font-weight: 500;
+}
+.profile-chip-add:hover {
+  color: var(--accent);
+  border-color: rgba(255, 200, 220, 0.3);
 }
 
 /* ── Background Picker ───────────────────────── */

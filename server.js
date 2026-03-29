@@ -446,7 +446,7 @@ function getNatalChartSnapshot(config) {
 
   const majorBodies = chart.CelestialBodies.all.map((body) => ({
     key: body.key, label: body.label, sign: body.Sign.label,
-    house: body.House.id, degree: formatArc(body.ChartPosition.Ecliptic.ArcDegrees)
+    house: body.House ? body.House.id : null, degree: formatArc(body.ChartPosition.Ecliptic.ArcDegrees)
   }));
 
   const chartPoints = [
@@ -501,7 +501,7 @@ function getVedicChartSnapshot(config) {
     aspectTypes: ["major"], language: "en"
   });
   const bodies = chart.CelestialBodies.all.map((body) => ({
-    label: body.label, sign: body.Sign.label, house: body.House.id,
+    label: body.label, sign: body.Sign.label, house: body.House ? body.House.id : null,
     degree: formatArc(body.ChartPosition.Ecliptic.ArcDegrees)
   }));
   return {
@@ -632,7 +632,7 @@ function getGalacticSnapshot(config) {
 
 /* ── Daily Reading ───────────────────────────── */
 
-function getDailyReadingSnapshot(config) {
+async function getDailyReadingSnapshot(config) {
   const now = new Date();
   const transits = getTransitSnapshot();
   const natal = getNatalChartSnapshot(config);
@@ -672,11 +672,15 @@ function getDailyReadingSnapshot(config) {
   activeAspects.sort((a, b) => b.intensity - a.intensity);
   const topAspects = activeAspects.slice(0, 6);
 
+  // Formulaic fallback
   let headline = "Quiet sky today — rest and integrate.";
   if (topAspects.length > 0) {
     const top = topAspects[0];
     headline = `${top.transit} ${top.aspect.toLowerCase()}s your ${top.natal} — ${ASPECT_DYNAMICS[top.aspect].tone}.`;
   }
+  // Try AI-generated headline (cached per day)
+  const aiHeadline = await getDailyHeadline(config);
+  if (aiHeadline) headline = aiHeadline;
 
   const moonTransit = transits.transits.find(t => t.body === "Moon");
 
@@ -765,26 +769,72 @@ async function getSpaceWeatherSnapshot() {
   const kpValue = Number(latestKp[1]);
   const resonanceProxy = Math.min(100, Math.round(kpValue * 14 + solarWindSpeed / 20 + (xrayClass === "X" ? 20 : xrayClass === "M" ? 12 : xrayClass === "C" ? 6 : 2)));
 
-  // Human-readable summary of how this might affect people
-  let bodySummary;
+  // Human-readable summary — builds from all active conditions
+  const bodyParts = [];
+  const tips = [];
+  let overallTone = "calm";
+
   if (kpValue >= 7) {
-    bodySummary = "Geomagnetic storm active. Sensitive people may feel headaches, sleep disruption, anxiety, or heightened emotional intensity. Ground yourself — bare feet on earth, magnesium, water.";
+    bodyParts.push("Geomagnetic storm in progress (Kp " + kpValue + "). This is significant — headaches, sleep disruption, anxiety, heart palpitations, and heightened emotional intensity are all common during storms this strong.");
+    tips.push("Ground yourself: bare feet on earth, magnesium, extra water, limit screen time.");
+    overallTone = "stormy";
   } else if (kpValue >= 5) {
-    bodySummary = "Elevated geomagnetic activity. You might notice restless sleep, vivid dreams, or emotional sensitivity. Heart palpitations and fatigue are common. Stay hydrated and go easy on yourself.";
+    bodyParts.push("The geomagnetic field is elevated (Kp " + kpValue + "). You might notice restless sleep, vivid dreams, emotional sensitivity, or unexplained fatigue. Heart palpitations are common.");
+    tips.push("Stay hydrated and go easy on yourself. Avoid big decisions if you feel off-center.");
+    overallTone = "active";
   } else if (kpValue >= 4) {
-    bodySummary = "Mildly active field. Some people feel subtle buzzing, mild headaches, or emotional shifts. Good day for grounding practices — walk outside, breathe slowly, avoid overstimulation.";
+    bodyParts.push("Mildly active geomagnetic field (Kp " + kpValue + "). Some people feel subtle buzzing, mild headaches, or emotional shifts at this level.");
+    tips.push("Good day for grounding practices — walk outside, breathe slowly.");
+    overallTone = "unsettled";
+  }
+
+  if (solarWindSpeed > 600) {
+    bodyParts.push("Solar wind is very fast at " + Math.round(solarWindSpeed) + " km/s — this alone can affect the nervous system, causing brain fog, fatigue, or feeling \"wired but tired.\"");
+    if (overallTone === "calm") overallTone = "windy";
   } else if (solarWindSpeed > 500) {
-    bodySummary = "Solar wind is running fast. Even without high Kp, this can affect the nervous system — watch for brain fog, fatigue, or feeling \"wired but tired.\" Rest when your body asks.";
-  } else if (xrayClass === "X" || xrayClass === "M") {
-    bodySummary = `${xrayClass}-class solar flare detected. CME effects may arrive in 1-3 days. Pre-flare sensitivity is real — if you're feeling off today, the sun might be why.`;
-  } else {
-    bodySummary = "Quiet conditions. The electromagnetic environment is calm — good baseline for noticing your own rhythms without geomagnetic interference.";
+    bodyParts.push("Solar wind is running above normal at " + Math.round(solarWindSpeed) + " km/s. Even without storms, fast wind can cause subtle nervous system effects — brain fog, restlessness, or low energy.");
+    if (overallTone === "calm") overallTone = "breezy";
+  }
+
+  if (xrayClass === "X") {
+    bodyParts.push("X-class solar flare detected — this is the strongest category. A coronal mass ejection (CME) may arrive in 1–3 days, which could trigger a geomagnetic storm. Pre-flare sensitivity is real.");
+    tips.push("If you feel off before the storm arrives, trust that instinct.");
+    overallTone = "stormy";
+  } else if (xrayClass === "M") {
+    bodyParts.push("M-class solar flare detected. The sun is moderately active — CME impacts are possible in the coming days. Some people report fatigue or emotional intensity around M-class events.");
+    if (overallTone === "calm") overallTone = "active";
+  }
+
+  if (density > 20) {
+    bodyParts.push("Proton density is elevated at " + density.toFixed(1) + " p/cm³, which often signals incoming solar wind pressure or a CME impact.");
+  }
+
+  if (bodyParts.length === 0) {
+    bodyParts.push("The electromagnetic environment is quiet right now. Good baseline conditions for noticing your own rhythms without geomagnetic interference.");
+    tips.push("Calm space weather is a good time for sensitive work, meditation, or establishing your personal baseline.");
+  }
+
+  if (tips.length > 0) bodyParts.push(tips.join(" "));
+  const bodySummary = bodyParts.join("\n\n");
+
+  // Build alert if conditions are elevated
+  let alert = null;
+  if (kpValue >= 7) {
+    alert = { level: "severe", icon: "⚡", title: "Geomagnetic Storm", message: `Kp ${kpValue} — major geomagnetic storm in progress. Sensitive people may feel headaches, anxiety, sleep disruption, or heart palpitations. Ground yourself.` };
+  } else if (kpValue >= 5) {
+    alert = { level: "warning", icon: "⚡", title: "Geomagnetic Activity", message: `Kp ${kpValue} — elevated geomagnetic conditions. Watch for restless sleep, vivid dreams, or emotional sensitivity.` };
+  } else if (xrayClass === "X") {
+    alert = { level: "severe", icon: "☀️", title: "X-Class Solar Flare", message: `X-class flare detected. CME impact possible in 1–3 days. Pre-flare sensitivity is real — if you're feeling off, the sun may be why.` };
+  } else if (xrayClass === "M") {
+    alert = { level: "warning", icon: "☀️", title: "M-Class Solar Flare", message: `M-class flare detected. The sun is active — watch for fatigue, brain fog, or feeling emotionally charged.` };
+  } else if (solarWindSpeed > 600) {
+    alert = { level: "advisory", icon: "💨", title: "Fast Solar Wind", message: `Solar wind at ${Math.round(solarWindSpeed)} km/s. Even without storms, fast wind can affect the nervous system — brain fog, fatigue, or feeling wired.` };
   }
 
   return {
     updatedAt: new Date().toISOString(), kpIndex: kpValue, kpTone: kpTone(kpValue),
     solarWindSpeed, protonDensity: density, xrayClass, xrayTone: flareTone(xrayClass),
-    resonanceProxy, bodySummary
+    resonanceProxy, bodySummary, alert
   };
 }
 
@@ -814,6 +864,194 @@ function callClaude(prompt) {
       }
     });
   });
+}
+
+/* ── Tarot System ────────────────────────────── */
+
+const MAJOR_ARCANA = [
+  { id: 0, name: "The Fool", image: "the-fool.jpg", zodiac: "Uranus", keywords: ["beginnings", "innocence", "leap of faith", "spontaneity"], upright: "A new chapter is opening — one that asks you to trust the unknown. Step forward without needing to see the whole path. The risk is the point.", reversed: "Fear of the unknown is keeping you stuck. You're over-planning to avoid the vulnerability of beginning. The safety you're clinging to is the real danger." },
+  { id: 1, name: "The Magician", image: "the-magician.jpg", zodiac: "Mercury", keywords: ["manifestation", "willpower", "skill", "resourcefulness"], upright: "You have every tool you need — stop waiting for permission. Channel your focus and make the thing real. The gap between vision and reality is just action.", reversed: "Scattered energy, manipulation, or untapped potential. You're either trying to do everything at once or using your gifts to perform instead of create." },
+  { id: 2, name: "The High Priestess", image: "the-high-preistest.jpg", zodiac: "Moon", keywords: ["intuition", "mystery", "inner knowledge", "patience"], upright: "The answer is already inside you but it needs silence to surface. Stop researching and start listening. Your subconscious knows what your conscious mind is still debating.", reversed: "You're ignoring your intuition in favor of external validation. The noise is drowning out the signal. Someone may be withholding information you need." },
+  { id: 3, name: "The Empress", image: "the-empress.jpg", zodiac: "Venus", keywords: ["abundance", "nurturing", "creativity", "sensuality"], upright: "Creation wants to move through you right now — art, ideas, care, life itself. Nourish what you've planted. Beauty isn't frivolous; it's how you heal.", reversed: "You're giving everything to others and starving yourself. Creative blocks come from depletion, not lack of talent. Fill your own cup first." },
+  { id: 4, name: "The Emperor", image: "the-emporer.jpg", zodiac: "Aries", keywords: ["authority", "structure", "discipline", "leadership"], upright: "Take charge. Build the container. Someone needs to make the decision and it's you. Structure isn't the enemy of freedom — it's what makes freedom sustainable.", reversed: "Rigidity, control issues, or authority being misused. You're either gripping too tight or letting someone else's rules define your world." },
+  { id: 5, name: "The Hierophant", image: "the-hierophant.jpg", zodiac: "Taurus", keywords: ["tradition", "guidance", "conformity", "spiritual wisdom"], upright: "There's wisdom in the established path right now. Seek a mentor, a framework, or a tradition that holds what you're learning. You don't have to reinvent everything.", reversed: "Blind conformity or rejecting all structure out of rebellion. The institution failed you, but the lesson inside it might still be valid." },
+  { id: 6, name: "The Lovers", image: "the-lovers.jpg", zodiac: "Gemini", keywords: ["choice", "union", "alignment", "values"], upright: "A meaningful choice about values, relationship, or alignment. This isn't about romance — it's about choosing what you stand for when two paths diverge.", reversed: "Misalignment. You're choosing what's comfortable over what's true. A relationship or commitment is out of sync with your actual values." },
+  { id: 7, name: "The Chariot", image: "the-chariot.jpg", zodiac: "Cancer", keywords: ["determination", "willpower", "victory", "momentum"], upright: "Move forward through sheer will. The obstacles haven't disappeared — you're just stronger than them right now. Harness the tension between opposing forces and DRIVE.", reversed: "You've lost direction or you're forcing something that needs a different approach. Willpower without alignment is just aggression." },
+  { id: 8, name: "Strength", image: "strength.jpg", zodiac: "Leo", keywords: ["courage", "patience", "compassion", "inner power"], upright: "Real power is gentle. You tame what's wild in you not by force but by patience and self-knowledge. The lion doesn't need to roar to be the lion.", reversed: "Self-doubt, raw anger, or trying to muscle through something that needs softness. You're either hiding your power or wielding it without care." },
+  { id: 9, name: "The Hermit", image: "the-hermit.jpg", zodiac: "Virgo", keywords: ["solitude", "reflection", "inner guidance", "withdrawal"], upright: "Step back. The answers aren't in the group chat — they're in the silence. This is a necessary retreat, not a failure to connect. Your lantern lights the way for others later.", reversed: "Isolation has become avoidance. You're withdrawing out of fear rather than wisdom. Or you're refusing guidance that could genuinely help." },
+  { id: 10, name: "Wheel of Fortune", image: "wheel-of-fortune.jpg", zodiac: "Jupiter", keywords: ["cycles", "destiny", "turning point", "luck"], upright: "The wheel is turning whether you're ready or not. Fate, luck, and timing are converging. This is bigger than your plan — let the momentum carry you.", reversed: "Resisting an inevitable change or feeling stuck in a bad cycle. The wheel turns for everyone — your turn is coming, but you might need to let go of what's holding it." },
+  { id: 11, name: "Justice", image: "justice.jpg", zodiac: "Libra", keywords: ["truth", "fairness", "accountability", "clarity"], upright: "Truth cuts clean today. What's fair will become clear. Take responsibility for your part and let others take theirs. The scales are balancing.", reversed: "Dishonesty, avoidance of accountability, or a situation where justice isn't being served. Something is being rationalized that shouldn't be." },
+  { id: 12, name: "The Hanged Man", image: "hanged-man.jpg", zodiac: "Neptune", keywords: ["surrender", "new perspective", "pause", "letting go"], upright: "Stop fighting the suspension. You're not stuck — you're being shown something you can only see from this angle. Surrender isn't giving up. It's giving in to a larger timing.", reversed: "Stalling, martyrdom, or refusing to see what the pause is trying to show you. You're either resisting the lesson or performing sacrifice for attention." },
+  { id: 13, name: "Death", image: "death.jpg", zodiac: "Scorpio", keywords: ["transformation", "ending", "release", "rebirth"], upright: "Something is ending and it needs to. This isn't loss — it's composting. What dies here feeds what grows next. Let the old version go. The new one is waiting.", reversed: "Clinging to what's already gone. You know it's over but you're negotiating with the corpse. The resistance to ending is causing more suffering than the ending itself." },
+  { id: 14, name: "Temperance", image: "temperance.jpg", zodiac: "Sagittarius", keywords: ["balance", "patience", "moderation", "alchemy"], upright: "Blend, don't force. The answer is in the middle path — not compromise, but integration. Two things that seem opposite are trying to become one thing.", reversed: "Extremes, impatience, or forcing incompatible elements together. You're swinging between all-or-nothing instead of finding the sustainable middle." },
+  { id: 15, name: "The Devil", image: "the-devil.jpg", zodiac: "Capricorn", keywords: ["shadow", "attachment", "illusion", "bondage"], upright: "Look at what you're chained to — and notice the chains are loose. Addiction, pattern, relationship, belief — whatever has power over you only has it because you keep choosing it.", reversed: "Breaking free from a pattern or reclaiming power you gave away. The shadow is being faced. This is uncomfortable but it's the beginning of liberation." },
+  { id: 16, name: "The Tower", image: "the-tower.jpg", zodiac: "Mars", keywords: ["upheaval", "revelation", "breakthrough", "destruction"], upright: "The structure falls. Not because you failed — because it was built on something that couldn't hold. This is violent clarity. What remains after the lightning is what was always true.", reversed: "Resisting the inevitable collapse or the destruction happening internally rather than externally. You can delay the tower but you can't prevent it." },
+  { id: 17, name: "The Star", image: "the-star.jpg", zodiac: "Aquarius", keywords: ["hope", "healing", "inspiration", "renewal"], upright: "After the storm, the sky clears. You're being renewed — pour yourself back out. This is quiet hope, not dramatic rescue. Trust that you're being guided even when you can't see the hand.", reversed: "Disconnection from hope, feeling uninspired, or losing faith in the process. The star is still there — you've just stopped looking up." },
+  { id: 18, name: "The Moon", image: "the-moon.jpeg", zodiac: "Pisces", keywords: ["illusion", "fear", "subconscious", "uncertainty"], upright: "Nothing is as it appears right now. Trust your instincts over your eyes. The path through the unknown is walked by feeling, not by seeing. Let the confusion be information.", reversed: "Clarity returning after a period of confusion. Fears are being released. What was hidden in the subconscious is surfacing into the light." },
+  { id: 19, name: "The Sun", image: "the-sun.jpg", zodiac: "Sun", keywords: ["joy", "success", "vitality", "clarity"], upright: "Yes. This is the green light. Warmth, clarity, success, and vitality are available to you right now. Stop dimming yourself for other people's comfort. Shine.", reversed: "Dimmed joy, temporary setback, or inner child needs attention. The sun is behind clouds but it hasn't gone anywhere. Find what's blocking the light." },
+  { id: 20, name: "Judgement", image: "judgement.jpg", zodiac: "Pluto", keywords: ["awakening", "calling", "reckoning", "rebirth"], upright: "The call is coming from inside the house. This is your awakening — a reckoning with who you've been and who you're becoming. Answer honestly. The trumpet doesn't blow twice.", reversed: "Ignoring the call, self-doubt blocking transformation, or refusing to learn from the past. You know what you need to do. The hesitation is the only thing in the way." },
+  { id: 21, name: "The World", image: "the-world.jpg", zodiac: "Saturn", keywords: ["completion", "integration", "accomplishment", "wholeness"], upright: "A cycle completes. You did the thing. Take a breath and feel the wholeness before the next spiral begins. This isn't just an ending — it's an arrival.", reversed: "Almost there but not quite. Something is incomplete or you're rushing to the next thing without integrating what you've learned. Close the loop before you open a new one." }
+];
+
+const MINOR_ARCANA = [
+  // ── Cups ──────────────────────────────────────
+  { id: 100, name: "Ace of Cups", suit: "cups", image: "ace-of-cups.jpg", keywords: ["new love", "emotional awakening", "intuition", "compassion"], upright: "Something is opening in your heart. A new relationship, a creative surge, a wave of compassion — let it pour in. This is the beginning of feeling something real.", reversed: "Emotional blockage, repressed feelings, or love being offered that you're not ready to receive. The cup is there — you just haven't picked it up yet." },
+  { id: 101, name: "Two of Cups", suit: "cups", image: "2-of-cups.jpg", keywords: ["connection", "partnership", "mutual attraction", "harmony"], upright: "A genuine connection is forming — one based on mutual respect, not just chemistry. Two people seeing each other clearly. This is how real partnerships begin.", reversed: "Imbalance in a relationship, miscommunication, or a connection that looks equal but isn't. Check who's pouring more." },
+  { id: 102, name: "Three of Cups", suit: "cups", image: "3-of-cups.jpg", keywords: ["celebration", "friendship", "community", "joy"], upright: "Celebrate with your people. This is communal joy — the kind that multiplies when shared. Creativity, friendship, and abundance are flowing between you.", reversed: "Social burnout, gossip, or overindulgence. The party's been going on too long and someone isn't having fun anymore." },
+  { id: 103, name: "Four of Cups", suit: "cups", image: "4-of-cups.jpg", keywords: ["apathy", "contemplation", "dissatisfaction", "withdrawal"], upright: "You're bored with what's being offered, but the real question is whether you've actually looked at it. Something good is right in front of you and you're too checked out to notice.", reversed: "Snapping out of apathy. Motivation returning. You're finally seeing the opportunity you've been ignoring." },
+  { id: 104, name: "Five of Cups", suit: "cups", image: "5-of-cups.jpg", keywords: ["grief", "loss", "regret", "disappointment"], upright: "Yes, something was lost. Grieve it. But you're so focused on the spilled cups that you haven't noticed the ones still standing behind you. Loss and remaining are both true.", reversed: "Moving through grief, acceptance beginning, finding meaning after loss. You're turning around to see what's still there." },
+  { id: 105, name: "Six of Cups", suit: "cups", image: "6-of-cups.jpg", keywords: ["nostalgia", "innocence", "reunion", "childhood"], upright: "Something from the past is reaching toward you — a memory, a person, a version of yourself you forgot. Receive it gently. Not everything old is outdated.", reversed: "Living in the past, idealization of how things were, or refusing to grow up. The memory is sweet but you can't move in there." },
+  { id: 106, name: "Seven of Cups", suit: "cups", image: "7-of-cups.jpg", keywords: ["fantasy", "illusion", "choices", "wishful thinking"], upright: "So many options, so many dreams — but not all of them are real. Some of these cups hold gold and some hold smoke. Choose with your feet on the ground.", reversed: "Clarity cutting through fantasy. You're finally seeing which dreams are worth chasing and which were just escapism." },
+  { id: 107, name: "Eight of Cups", suit: "cups", image: "8-of-cups.jpg", keywords: ["walking away", "disillusionment", "seeking truth", "departure"], upright: "You're leaving something that technically still works but no longer feeds you. This isn't failure — it's the courage to want more. The hardest walk is the one away from 'fine.'", reversed: "Fear of leaving, clinging to the known, or walking away from something you'll regret abandoning. Are you running toward or just running?" },
+  { id: 108, name: "Nine of Cups", suit: "cups", image: "9-of-cups.jpg", keywords: ["satisfaction", "contentment", "wish fulfilled", "pleasure"], upright: "The wish card. Something you wanted is arriving or has arrived. Sit with the satisfaction — you're allowed to feel good about where you are without immediately reaching for more.", reversed: "Superficial satisfaction, complacency, or getting what you wanted only to realize it wasn't what you needed. Check the wish." },
+  { id: 109, name: "Ten of Cups", suit: "cups", image: "10-of-cups.jpg", keywords: ["harmony", "family", "fulfillment", "emotional peace"], upright: "This is the full picture — emotional wholeness, belonging, the people you love around you. It's not perfect, but it's real and it's enough. Let yourself have this.", reversed: "Family tension, broken harmony, or chasing an ideal of happiness that doesn't match reality. The rainbow is there but someone's not looking at it." },
+  { id: 110, name: "Page of Cups", suit: "cups", image: "page-of-cups.jpg", keywords: ["creative spark", "intuitive message", "curiosity", "inner child"], upright: "A message from your emotional depths — a creative idea, an intuitive hit, a feeling that doesn't make logical sense but is absolutely right. Follow the fish in the cup.", reversed: "Emotional immaturity, creative blocks, or ignoring intuitive signals because they're inconvenient." },
+  { id: 111, name: "Knight of Cups", suit: "cups", image: "knight-of-cups.jpg", keywords: ["romance", "charm", "imagination", "invitation"], upright: "The romantic, the dreamer, the one who leads with their heart. An invitation is coming — creative, emotional, possibly romantic. It's sincere. Say yes.", reversed: "Moodiness, unrealistic expectations, or charm without substance. Beautiful words that don't match actions." },
+  { id: 112, name: "Queen of Cups", suit: "cups", image: "queen-of-cups.jpg", keywords: ["compassion", "emotional intelligence", "intuition", "nurturing"], upright: "Deep emotional wisdom that holds space without drowning. You can feel everything and still keep your center. This is empathy as power, not as weakness.", reversed: "Emotional overwhelm, codependency, or martyrdom disguised as care. You're absorbing everyone else's feelings and losing your own." },
+  { id: 113, name: "King of Cups", suit: "cups", image: "king-of-cups.jpg", keywords: ["emotional mastery", "calm", "diplomacy", "wisdom"], upright: "Emotions fully felt but not ruled by them. This is the leader who stays calm in the storm because they've already weathered their own. Mastery through depth, not detachment.", reversed: "Emotional manipulation, volatility hidden behind a composed exterior, or suppressing feelings until they explode." },
+
+  // ── Wands ─────────────────────────────────────
+  { id: 200, name: "Ace of Wands", suit: "wands", image: "ace-of-wands.jpg", keywords: ["inspiration", "new venture", "creative spark", "potential"], upright: "A bolt of creative fire. An idea, a passion, an impulse to begin — this is raw potential asking to be shaped. Grab it before it passes. Inspiration has an expiration date.", reversed: "Delays, lack of motivation, or a spark that fizzled. The fire is there but something is blocking the oxygen." },
+  { id: 201, name: "Two of Wands", suit: "wands", image: "2-of-wands.jpg", keywords: ["planning", "decisions", "discovery", "future vision"], upright: "You're holding the world in your hands and deciding where to go. The plan is forming. The comfort zone is shrinking. The horizon is calling. Make the decision.", reversed: "Fear of the unknown, playing it safe, or planning without ever acting. The map is useless if you never leave the room." },
+  { id: 202, name: "Three of Wands", suit: "wands", image: "3-of-wands.jpg", keywords: ["expansion", "foresight", "momentum", "progress"], upright: "Your ships are coming in. What you set in motion is beginning to return. Expansion is happening — think bigger, reach further, the momentum is real.", reversed: "Delays in plans, frustration with slow progress, or realizing the ships went to the wrong port. Recalculate, don't abandon." },
+  { id: 203, name: "Four of Wands", suit: "wands", image: "4-of-wands.jpg", keywords: ["celebration", "stability", "homecoming", "milestone"], upright: "A milestone worth celebrating. Foundation laid, community gathered, something real has been built. Pause and honor it before building the next floor.", reversed: "Instability at home, a celebration that feels hollow, or a milestone that hasn't been acknowledged. Mark the moment." },
+  { id: 204, name: "Five of Wands", suit: "wands", image: "5-of-wands.jpg", keywords: ["conflict", "competition", "tension", "disagreement"], upright: "Everyone's swinging and nobody's listening. This is creative tension or petty conflict — the difference is whether you're fighting to win or fighting to be right.", reversed: "Conflict avoidance, inner tension, or finally finding common ground after the argument. The sticks are lowering." },
+  { id: 205, name: "Six of Wands", suit: "wands", image: "6-of-wands.jpg", keywords: ["victory", "recognition", "success", "confidence"], upright: "You won. People see it. Accept the recognition — you earned this. Public success, confidence that's backed by real work, and the momentum that comes with being seen.", reversed: "Ego, fall from grace, or success that isn't being acknowledged. Either you're overinflating your wins or others are refusing to see them." },
+  { id: 206, name: "Seven of Wands", suit: "wands", image: "7-of-wands.jpg", keywords: ["defense", "perseverance", "standing ground", "courage"], upright: "You're being challenged and you need to hold your position. This isn't the time to be agreeable — it's the time to stand on what you know is true. You have the high ground.", reversed: "Overwhelmed, giving in to pressure, or fighting battles that aren't worth the energy. Know when to hold and when to walk away." },
+  { id: 207, name: "Eight of Wands", suit: "wands", image: "8-of-wands.jpg", keywords: ["swift action", "momentum", "travel", "messages"], upright: "Everything is moving fast. Messages, travel, decisions, results — the air is full of arrows and they're all landing. Don't try to slow this down. Ride it.", reversed: "Delays, miscommunication, or forced patience when you want to move. The arrows are in the air but the wind changed." },
+  { id: 208, name: "Nine of Wands", suit: "wands", image: "9-of-wands.jpg", keywords: ["resilience", "persistence", "last stand", "boundaries"], upright: "You're tired and battle-worn but still standing. This is the final push — don't quit now. The wall you're defending is worth it. Rest is coming, but not yet.", reversed: "Burnout, stubbornness beyond reason, or refusing help when you desperately need it. The wand is a crutch now, not a weapon." },
+  { id: 209, name: "Ten of Wands", suit: "wands", image: "10-of-wands.jpg", keywords: ["burden", "responsibility", "overcommitment", "hard work"], upright: "You're carrying too much and you know it. The load is real but not all of it is yours. Figure out which wands to put down before your back breaks.", reversed: "Releasing burdens, delegating, or the moment you finally say 'I can't do this alone.' Lighter already." },
+  { id: 210, name: "Page of Wands", suit: "wands", image: "page-of-wands.jpg", keywords: ["adventure", "enthusiasm", "exploration", "free spirit"], upright: "The explorer with fire in their eyes. A new passion, a wild idea, the courage to try something you've never done. This energy doesn't need a plan — it needs permission.", reversed: "Lack of direction, hasty decisions, or enthusiasm that burns out before it builds anything. Channel the fire or it just makes smoke." },
+  { id: 211, name: "Knight of Wands", suit: "wands", image: "knight-of-wands.jpg", keywords: ["action", "adventure", "impulsiveness", "passion"], upright: "Full speed ahead. This is passionate, fearless, probably-should-have-thought-this-through energy. It's magnetic and reckless and exactly what's needed to break through stagnation.", reversed: "Recklessness, scattered energy, or all fire and no follow-through. The horse is running but nobody's steering." },
+  { id: 212, name: "Queen of Wands", suit: "wands", image: "queen-of-wands.jpg", keywords: ["confidence", "determination", "warmth", "vibrancy"], upright: "She walks in and the room reorients. This is creative confidence backed by genuine warmth — fierce but never cold. Lead with your fire and people will follow.", reversed: "Self-doubt, jealousy, or fire turned inward as self-destruction. The queen's throne is empty because she doesn't believe she belongs in it." },
+  { id: 213, name: "King of Wands", suit: "wands", image: "king-of-wands.jpg", keywords: ["leadership", "vision", "entrepreneurship", "boldness"], upright: "The visionary who makes things happen. This is leadership through inspiration, not control — a natural fire that lights others without burning them. Think big and act bigger.", reversed: "Tyrannical leadership, impulsiveness disguised as vision, or creative fire that's become destructive. Power without wisdom is just arson." },
+
+  // ── Swords ────────────────────────────────────
+  { id: 300, name: "Ace of Swords", suit: "swords", image: "ace-of-swords.jpg", keywords: ["clarity", "truth", "breakthrough", "new idea"], upright: "A blade of clarity cuts through the fog. A new idea, a hard truth, a mental breakthrough — this is the moment the noise stops and you see it. Act on the clarity before it fades.", reversed: "Confusion, misinformation, or a truth you're not ready to face. The sword is there but you're holding it by the blade." },
+  { id: 301, name: "Two of Swords", suit: "swords", image: "2-of-swords.jpg", keywords: ["indecision", "stalemate", "avoidance", "blocked emotions"], upright: "You're refusing to choose because both options hurt. But not choosing is also a choice — and it's the one that keeps you stuck. Open your eyes. The information you need is already here.", reversed: "Information overload, anxiety from too many inputs, or finally making the decision you've been avoiding." },
+  { id: 302, name: "Three of Swords", suit: "swords", image: "3-of-swords.jpg", keywords: ["heartbreak", "grief", "painful truth", "sorrow"], upright: "This one hurts and there's no shortcut through it. Heartbreak, betrayal, or a painful truth you can't unknow. The only way out is through. Let it hurt so it can heal.", reversed: "Recovery beginning, releasing old pain, or refusing to let a wound close because the grief has become identity." },
+  { id: 303, name: "Four of Swords", suit: "swords", image: "4-of-swords.jpg", keywords: ["rest", "recovery", "contemplation", "retreat"], upright: "Put the swords down. This is not laziness — this is tactical recovery. Your mind needs silence before it can be sharp again. Rest is not the opposite of progress.", reversed: "Restlessness, burnout from refusing to stop, or being forced into rest you didn't plan for. Your body will enforce what your mind won't." },
+  { id: 304, name: "Five of Swords", suit: "swords", image: "5-of-swords.jpg", keywords: ["conflict", "defeat", "winning at a cost", "hostility"], upright: "You won the argument but lost the relationship. Or you lost and you're replaying it on loop. Either way, this victory is hollow. Ask yourself what you actually gained.", reversed: "Reconciliation after conflict, choosing peace over being right, or walking away from a fight that was never worth having." },
+  { id: 305, name: "Six of Swords", suit: "swords", image: "6-of-swords.jpg", keywords: ["transition", "moving on", "leaving behind", "healing journey"], upright: "You're moving away from something painful toward something calmer. The water is still rough behind you but it's getting smoother ahead. This isn't dramatic escape — it's quiet, necessary departure.", reversed: "Stuck in transition, unable to leave the past, or returning to a situation you already outgrew. The boat is ready but you keep looking back." },
+  { id: 306, name: "Seven of Swords", suit: "swords", image: "7-of-swords.jpg", keywords: ["deception", "strategy", "stealth", "getting away with something"], upright: "Someone's not being straight — and it might be you. Strategy is fine. Manipulation isn't. Check whether you're being clever or just avoiding the honest conversation.", reversed: "Getting caught, confession, or deciding to come clean. The secret is becoming heavier than the truth would be." },
+  { id: 307, name: "Eight of Swords", suit: "swords", image: "8-of-swords.jpg", keywords: ["restriction", "helplessness", "self-imposed limitation", "victim mentality"], upright: "You feel trapped but look at your hands — they're not actually tied. The prison is mental. The beliefs keeping you stuck are not facts. Challenge the story you're telling yourself.", reversed: "Breaking free from limiting beliefs, seeing options you couldn't see before, or finally accepting that you were the one holding the cage shut." },
+  { id: 308, name: "Nine of Swords", suit: "swords", image: "9-of-swords.jpg", keywords: ["anxiety", "nightmares", "worry", "despair"], upright: "3 AM thoughts. The worst-case scenarios playing on repeat. Most of what you're afraid of isn't happening — but the fear is real. Talk to someone. The dark amplifies everything.", reversed: "Light breaking through anxiety, hope returning, or realizing the thing you feared most was never as big as your mind made it." },
+  { id: 309, name: "Ten of Swords", suit: "swords", image: "10-of-swords.jpg", keywords: ["rock bottom", "ending", "betrayal", "finality"], upright: "It's over. Completely, dramatically, no-ambiguity over. This is rock bottom — and the only direction from here is up. The worst has happened. Now you're free from fearing it.", reversed: "Surviving the worst, beginning to rise, or refusing to accept that something has definitively ended. The swords are being pulled out one by one." },
+  { id: 310, name: "Page of Swords", suit: "swords", image: "page-of-swords.jpg", keywords: ["curiosity", "new ideas", "communication", "vigilance"], upright: "Sharp mind, quick tongue, endless questions. A new way of thinking is emerging — follow the curiosity even if it makes people uncomfortable. The truth doesn't care about politeness.", reversed: "Gossip, all talk no action, or mental energy scattered in every direction. The sword is waving but not cutting anything." },
+  { id: 311, name: "Knight of Swords", suit: "swords", image: "knight-of-swords.jpg", keywords: ["ambition", "action", "drive", "single-mindedness"], upright: "Charging forward at full speed with absolute certainty. This energy is unstoppable — just make sure you're pointed at the right target. Speed without direction is just chaos.", reversed: "Reckless decisions, burning bridges, or aggression disguised as ambition. You're moving fast but you haven't checked the map." },
+  { id: 312, name: "Queen of Swords", suit: "swords", image: "queen-of-swords.jpg", keywords: ["independence", "clear boundaries", "direct communication", "perception"], upright: "She sees through everything and says exactly what she means. This is intelligence paired with emotional honesty — she's not cold, she's clear. Set the boundary. Say the thing.", reversed: "Cruelty disguised as honesty, emotional walls too high to let anyone in, or using intellect to avoid feeling." },
+  { id: 313, name: "King of Swords", suit: "swords", image: "king-of-swords.jpg", keywords: ["intellectual authority", "truth", "ethics", "clear judgment"], upright: "The mind at its sharpest — fair, analytical, and committed to truth over comfort. This is the judge who rules with principle, not emotion. Make the rational call.", reversed: "Intellectual tyranny, cold logic without heart, or using authority to silence dissent rather than seek truth." },
+
+  // ── Pentacles ─────────────────────────────────
+  { id: 400, name: "Ace of Pentacles", suit: "pentacles", image: "ace-of-pentacles.jpg", keywords: ["opportunity", "prosperity", "new venture", "manifestation"], upright: "A seed of real-world abundance — money, health, a tangible opportunity. This isn't a dream; it's something you can build. Plant it carefully. The ground is ready.", reversed: "Missed opportunity, poor planning, or a material venture that's not grounded in reality. The seed is there but the soil isn't prepared." },
+  { id: 401, name: "Two of Pentacles", suit: "pentacles", image: "2-of-pentacles.jpg", keywords: ["balance", "adaptability", "juggling", "flexibility"], upright: "You're juggling and somehow keeping it all in the air. This isn't sustainable forever, but right now your adaptability is your superpower. Stay flexible. Prioritize ruthlessly.", reversed: "Overwhelmed by competing demands, financial imbalance, or trying to keep too many plates spinning. Something needs to be set down." },
+  { id: 402, name: "Three of Pentacles", suit: "pentacles", image: "3-of-pentacles.jpg", keywords: ["teamwork", "collaboration", "skill", "craftsmanship"], upright: "The work is better together. This is skilled collaboration — each person bringing something the others can't. Show your work. Ask for feedback. Build with people who care about quality.", reversed: "Poor teamwork, lack of recognition, or doing everything yourself because you don't trust anyone else to care enough." },
+  { id: 403, name: "Four of Pentacles", suit: "pentacles", image: "4-of-pentacles.jpg", keywords: ["security", "control", "hoarding", "stability"], upright: "You're holding on tight — to money, to control, to what you've built. Some of that is wisdom. Some of it is fear. Figure out which coins you're clutching out of scarcity vs. strategy.", reversed: "Releasing control, generosity, or financial instability from holding too tight. Sometimes you have to spend to grow." },
+  { id: 404, name: "Five of Pentacles", suit: "pentacles", image: "5-of-pentacles.jpg", keywords: ["hardship", "loss", "isolation", "worry"], upright: "Financial or physical hardship that makes you feel left out in the cold. But look — there's a lit window right there. Help exists. Ask for it. Suffering alone isn't noble; it's just lonely.", reversed: "Recovery from hardship, finding support, or the end of a difficult financial period. You're coming in from the cold." },
+  { id: 405, name: "Six of Pentacles", suit: "pentacles", image: "6-of-pentacles.jpg", keywords: ["generosity", "giving", "receiving", "fairness"], upright: "Resources are flowing — give where you can, receive where you must. But check the power dynamic. Generosity that creates dependency isn't generosity. Equity matters.", reversed: "Strings attached to gifts, debt, or one-sided generosity. Someone's keeping score." },
+  { id: 406, name: "Seven of Pentacles", suit: "pentacles", image: "7-of-pentacles.jpg", keywords: ["patience", "investment", "long-term view", "assessment"], upright: "You've been working and now you're standing back to see if it's growing. It is — but slowly. This is the unsexy middle of every worthwhile project. Don't dig up the seed to check.", reversed: "Impatience with results, wasted effort, or realizing you've been investing in the wrong thing. Sometimes you do need to change course." },
+  { id: 407, name: "Eight of Pentacles", suit: "pentacles", image: "8-of-pentacles.jpg", keywords: ["skill-building", "diligence", "mastery", "dedication"], upright: "Head down, hands busy, getting better one repetition at a time. This is the apprenticeship card — mastery through practice, not talent. The work IS the reward right now.", reversed: "Perfectionism, busywork without growth, or skill-building that's become avoidance of the bigger challenge." },
+  { id: 408, name: "Nine of Pentacles", suit: "pentacles", image: "9-of-pentacles.jpg", keywords: ["abundance", "luxury", "self-sufficiency", "independence"], upright: "You built this. The garden is lush, the wine is poured, and you don't need anyone to validate it. This is earned independence — enjoy it without guilt.", reversed: "Over-dependence on material comfort, loneliness at the top, or abundance that came at too high a personal cost." },
+  { id: 409, name: "Ten of Pentacles", suit: "pentacles", image: "10-of-pentacles.jpg", keywords: ["legacy", "inheritance", "family wealth", "long-term success"], upright: "Generational wealth — not just money, but wisdom, stability, and something that outlasts you. This is the full material picture. What are you building that your future self will thank you for?", reversed: "Family financial disputes, unstable foundations, or inheriting problems along with the assets. Legacy isn't always a gift." },
+  { id: 410, name: "Page of Pentacles", suit: "pentacles", image: "page-of-pentacles.jpg", keywords: ["ambition", "desire to learn", "opportunity", "diligence"], upright: "Eyes on the coin, ready to learn. A new financial opportunity, a skill worth developing, or the beginning of something that will pay off if you stay focused. Study it. Start small.", reversed: "Lack of focus, procrastination, or a promising opportunity that's being wasted through inaction." },
+  { id: 411, name: "Knight of Pentacles", suit: "pentacles", image: "knight-of-pentacles.jpg", keywords: ["routine", "reliability", "hard work", "patience"], upright: "The slowest knight but the most reliable. This is steady, methodical, show-up-every-day energy. Not glamorous, but this is how real things get built. Trust the process.", reversed: "Stubbornness, workaholism, or being so methodical that you miss the window. Sometimes 'good enough' needs to ship." },
+  { id: 412, name: "Queen of Pentacles", suit: "pentacles", image: "queen-of-pentacles.jpg", keywords: ["nurturing", "practical", "providing", "down-to-earth"], upright: "She makes abundance look effortless — but it's not. This is someone who nurtures the practical world with the same care others give to emotions. Home, body, money, earth — she tends it all.", reversed: "Neglecting self-care for productivity, financial anxiety, or nurturing everyone's material needs except your own." },
+  { id: 413, name: "King of Pentacles", suit: "pentacles", image: "king-of-pentacles.jpg", keywords: ["wealth", "business", "leadership", "discipline"], upright: "The builder who finished the building. Material success backed by discipline and generosity. This isn't greed — it's stewardship. Use your resources to create stability for others.", reversed: "Greed, materialism over meaning, or wealth used as control. The kingdom is rich but the king is empty." }
+];
+
+const FULL_DECK = [...MAJOR_ARCANA, ...MINOR_ARCANA];
+
+function seededRandom(seed) {
+  // Simple seeded PRNG (mulberry32)
+  let t = seed | 0;
+  return function () {
+    t = (t + 0x6D2B79F5) | 0;
+    let r = Math.imul(t ^ (t >>> 15), 1 | t);
+    r = (r + Math.imul(r ^ (r >>> 7), 61 | r)) ^ r;
+    return ((r ^ (r >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function hashString(str) {
+  let hash = 0;
+  for (let i = 0; i < str.length; i++) {
+    const ch = str.charCodeAt(i);
+    hash = ((hash << 5) - hash) + ch;
+    hash |= 0;
+  }
+  return Math.abs(hash);
+}
+
+function pullTarotCards(config, spread) {
+  const today = todayET();
+  const seed = hashString(config.year + "-" + config.month + "-" + config.date + "|" + today);
+  const rng = seededRandom(seed + (spread === "single" ? 0 : spread === "three" ? 100 : 200));
+
+  const count = spread === "single" ? 1 : spread === "five" ? 5 : 3;
+  const positions = spread === "single"
+    ? ["Message for Today"]
+    : spread === "three"
+      ? ["Past", "Present", "Future"]
+      : ["Situation", "Challenge", "Past", "Future", "Outcome"];
+
+  // Shuffle using seeded RNG
+  const deck = [...FULL_DECK];
+  for (let i = deck.length - 1; i > 0; i--) {
+    const j = Math.floor(rng() * (i + 1));
+    [deck[i], deck[j]] = [deck[j], deck[i]];
+  }
+
+  const cards = deck.slice(0, count).map((card, idx) => ({
+    ...card,
+    position: positions[idx],
+    isReversed: rng() < 0.3
+  }));
+
+  return { spread, cards, date: today };
+}
+
+/* ── Cached Daily Headline ────────────────────── */
+
+const dailyHeadlineCache = { date: null, headline: null, pending: null };
+
+function todayET() {
+  return new Date().toLocaleDateString("en-CA", { timeZone: "America/New_York" });
+}
+
+async function getDailyHeadline(config) {
+  const today = todayET();
+  if (dailyHeadlineCache.date === today && dailyHeadlineCache.headline) {
+    return dailyHeadlineCache.headline;
+  }
+  // If already generating, wait for it
+  if (dailyHeadlineCache.pending) return dailyHeadlineCache.pending;
+
+  const transits = getTransitSnapshot();
+  const natal = getNatalChartSnapshot(config);
+  const moonTransit = transits.transits.find(t => t.body === "Moon");
+  const sunTransit = transits.transits.find(t => t.body === "Sun");
+
+  const prompt = `You are a warm, poetic astrologer. Today is ${today}. The Sun is in ${sunTransit?.sign || "unknown"}, the Moon is in ${moonTransit?.sign || "unknown"} (${transits.moonPhase}). Current transits: ${transits.transits.map(t => `${t.body} in ${t.sign}`).join(", ")}. Retrogrades: ${transits.retrogrades.length ? transits.retrogrades.map(r => r.body).join(", ") : "none"}.
+
+The person has ${natal.bigThree.sun.sign} Sun, ${natal.bigThree.moon.sign} Moon, ${natal.bigThree.rising.sign} Rising.
+
+Write ONE single sentence — a personalized daily reading for today. Make it specific to today's sky, warm but not generic. No astrology jargon. No greeting. Just the sentence. Under 25 words.`;
+
+  dailyHeadlineCache.pending = callClaude(prompt)
+    .then(headline => {
+      // Strip quotes if Claude wrapped it
+      headline = headline.replace(/^["']|["']$/g, "").trim();
+      dailyHeadlineCache.date = today;
+      dailyHeadlineCache.headline = headline;
+      dailyHeadlineCache.pending = null;
+      return headline;
+    })
+    .catch(() => {
+      dailyHeadlineCache.pending = null;
+      return null;
+    });
+
+  return dailyHeadlineCache.pending;
 }
 
 function buildChartSummary(config) {
@@ -1144,7 +1382,7 @@ const server = http.createServer(async (req, res) => {
     if (req.method === "GET" && requestUrl.pathname === "/api/daily-reading") {
       const config = getConfig(requestUrl);
       if (!requireConfig(res, config)) return;
-      sendJson(res, 200, getDailyReadingSnapshot(config));
+      sendJson(res, 200, await getDailyReadingSnapshot(config));
       return;
     }
 
@@ -1152,6 +1390,50 @@ const server = http.createServer(async (req, res) => {
       const birthDate = requestUrl.searchParams.get("birthDate");
       if (!birthDate) { sendJson(res, 200, { error: "no_profile" }); return; }
       sendJson(res, 200, calculateDestinyMatrix(birthDate));
+      return;
+    }
+
+    // Tarot pull endpoint
+    if (req.method === "GET" && requestUrl.pathname === "/api/tarot-pull") {
+      const config = getConfig(requestUrl);
+      if (!requireConfig(res, config)) return;
+      const spread = requestUrl.searchParams.get("spread") || "three";
+      sendJson(res, 200, pullTarotCards(config, spread));
+      return;
+    }
+
+    // Tarot AI reading endpoint
+    if (req.method === "POST" && requestUrl.pathname === "/api/tarot-reading") {
+      const body = JSON.parse(await readBody(req));
+      const config = configFromBody(body.profile);
+      if (!config) { sendJson(res, 400, { error: "No birth data provided." }); return; }
+      const natal = getNatalChartSnapshot(config);
+      const bigThree = `${natal.bigThree.sun.sign} Sun, ${natal.bigThree.moon.sign} Moon, ${natal.bigThree.rising.sign} Rising`;
+      const cardDescs = body.cards.map(c => {
+        const dir = c.isReversed ? "REVERSED" : "UPRIGHT";
+        return `${c.position}: ${c.name} (${dir})`;
+      }).join("\n");
+      const prompt = `You are a warm, intuitive tarot reader who speaks plainly — no theatrical mysticism, no "dear seeker" language. You are direct, insightful, and occasionally funny.
+
+The querent has ${bigThree}.
+
+They drew a ${body.spread}-card spread:
+${cardDescs}
+
+Give a reading that:
+- Addresses each card in its position naturally (don't just list them mechanically)
+- Connects the cards to each other — what story do they tell together?
+- References their natal chart energy where it's relevant (don't force it)
+- Is honest, not just positive — if the cards are heavy, say so
+- Feels like a real person reading for them, not a template
+- 3-5 paragraphs, conversational tone`;
+
+      try {
+        const reading = await callClaude(prompt);
+        sendJson(res, 200, { reading });
+      } catch (e) {
+        sendJson(res, 500, { error: "Could not generate reading: " + e.message });
+      }
       return;
     }
 
